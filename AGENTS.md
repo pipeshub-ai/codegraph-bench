@@ -204,14 +204,16 @@ PIPESHUB_REF=0b33bc842 bench/b7/stack.sh build && bench/b7/stack.sh up    # http
 (cd bench/b7 && "$PY" setup.py)              # stage 1: admin, LLM, embeddings, GitHub connector on $B7_KAFKA_REPO
 (cd bench/b7 && "$PY" setup_phase_b.py)      # stage 2: Jira (KAFKA, since 2022), Confluence (KAFKA space), docs site
 bench/b7/checkout.sh                         # Claude Code's checkout: kafka_trunk.sha, docs/ removed
-bench/run.sh b7                              # CC_ARMS=plain by default; PipesHub's agent with code only and with all four sources; grading
+CC_ARMS="plain graphify pipeshub-code pipeshub dump" bench/run.sh b7   # the post's five Claude Code setups (default: plain only), PipesHub's agent with code only and with all four sources, grading
 bench/run.sh verify b7
 ```
 
-- **Setups in the post.** *Claude Code alone* (`cc-plain`): the checkout. *PipesHub, repository only*
-  (`agent-code-only`): PipesHub's agent limited to the GitHub connector. *PipesHub, repository + knowledge*
-  (`agent-with-company`): the same agent with all four connectors. The scripts also run the setups the first
-  version of the post had (`CC_ARMS="graphify pipeshub-code pipeshub dump"`).
+- **Setups in the post (seven).** Claude Code (Sonnet), twice each: *alone* (`cc-plain`: the checkout, `docs/`
+  removed), *+ Graphify* (`cc-graphify`), *+ PipesHub, code only* (`cc-pipeshub-code`: the MCP server limited to
+  the code-graph tools), *+ PipesHub, code + knowledge* (`cc-pipeshub`) and *+ an export of the knowledge*
+  (`cc-dump`: `export_dump.py` writes PipesHub's indexed Jira, wiki and docs as Markdown beside the code). PipesHub's
+  agent, once each: *code only* (`agent-code-only`, scoped to the GitHub connector) and *code + knowledge*
+  (`agent-with-company`, all four connectors).
 - **The code connector syncs a repository's default branch.** The published run synced `apache/kafka` at
   `kafka_trunk.sha`; to pin it, point `B7_KAFKA_REPO` at a fork whose default branch is that commit.
 - **Apache's Jira** is read through `jira_proxy.py` (a local read-only proxy in the stack) so the Jira Data Center
