@@ -2,6 +2,7 @@
 /reports/
 /dist/
 config.env
+keys.env
 models.json
 .env
 __pycache__/

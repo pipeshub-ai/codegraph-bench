@@ -68,6 +68,7 @@ def ask_one(q: dict, phase: str, out: Path | None = None) -> dict | None:
     order: list[str] = []
     tools: list[str] = []
     finished, error = None, None
+    raw: list[str] = []
     body = {"query": q["question"], "chatMode": "agent", "agentCapabilities": {"webSearch": False}}
     if out is not None and phase == "code-only":
         body["filters"] = {"apps": [json.loads(setup.STATE_FILE.read_text())["connector_id"]]}
@@ -80,6 +81,7 @@ def ask_one(q: dict, phase: str, out: Path | None = None) -> dict | None:
             for line in r.iter_lines():
                 if not line.startswith("data:"):
                     continue
+                raw.append(line[5:].strip())
                 try:
                     ev = json.loads(line[5:])
                 except json.JSONDecodeError:
@@ -105,6 +107,7 @@ def ask_one(q: dict, phase: str, out: Path | None = None) -> dict | None:
            "tools": tools, "citations": citations, "conversation_id": conv_id, "error": error,
            "seconds": round(time.time() - started, 1)}
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.with_suffix(".stream.jsonl").write_text("".join(x + "\n" for x in raw))
     path.write_text(json.dumps(rec, indent=1))
     return rec
 
