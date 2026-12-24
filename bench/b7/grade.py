@@ -62,11 +62,23 @@ def fact_recall(answer: str, facts: list[str]) -> tuple[float | None, list[str]]
     return ((checked - len(missing)) / checked if checked else None), missing
 
 
-def judge(q: dict, answer: str) -> dict:
-    import anthropic
+def openai_reply(cfg: dict, provider: str, prompt: str) -> str:
+    import openai
 
-    cfg = json.loads(MODELS.read_text())["llm_judge"]["configuration"]
-    client = anthropic.Anthropic(api_key=cfg["apiKey"], timeout=120, max_retries=4)
+    base = cfg["endpoint"].rstrip("/") + ("/openai/v1/" if provider == "azureOpenAI" else "/")
+    client = openai.OpenAI(api_key=cfg["apiKey"], base_url=base, timeout=180, max_retries=4)
+    r = client.chat.completions.create(model=cfg["model"], max_completion_tokens=4000,
+                                       messages=[{"role": "user", "content": prompt}])
+    return r.choices[0].message.content or ""
+
+
+def judge(q: dict, answer: str) -> dict:
+    entry = json.loads(MODELS.read_text())["llm_judge"]
+    cfg, provider, client = entry["configuration"], entry["provider"], None
+    if provider == "anthropic":
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=cfg["apiKey"], timeout=120, max_retries=4)
     prompt = (
         "Grade an answer to a question about Apache Kafka against a reference.\n\n"
         f"Question: {q['question']}\n\nReference answer: {q['answer']}\n\n"
@@ -78,9 +90,12 @@ def judge(q: dict, answer: str) -> dict:
         '{"score": 1|0.5|0, "missing": [key facts absent], "wrong": [claims that contradict the reference]}'
     )
     for _ in range(4):
-        msg = client.messages.create(model=cfg["model"], max_tokens=4000,  # room for a thinking block
-                                     messages=[{"role": "user", "content": prompt}])
-        text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+        if client is None:
+            text = openai_reply(cfg, provider, prompt)
+        else:
+            msg = client.messages.create(model=cfg["model"], max_tokens=4000,  # room for a thinking block
+                                         messages=[{"role": "user", "content": prompt}])
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
         m = re.search(r"\{.*\}", text, re.S)
         if m:
             try:

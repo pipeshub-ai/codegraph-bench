@@ -56,7 +56,7 @@ def judge_b(q: dict, answer: str) -> dict:
     import openai
 
     cfg = MODELS["llm_2"]["configuration"]
-    client = openai.OpenAI(api_key=cfg["apiKey"], base_url=cfg["endpoint"].rstrip("/") + "/openai/v1/",
+    client = openai.OpenAI(api_key=cfg["apiKey"], base_url=cfg["endpoint"].rstrip("/") + ("/openai/v1/" if MODELS["llm_2"]["provider"] == "azureOpenAI" else "/"),
                            timeout=180, max_retries=4)
     for _ in range(4):
         r = client.chat.completions.create(model=cfg["model"], max_completion_tokens=4000,

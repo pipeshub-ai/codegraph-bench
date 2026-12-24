@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -26,7 +27,19 @@ import httpx
 HERE = Path(__file__).resolve().parent
 ORIGIN = "http://127.0.0.1:3950"
 REPO = os.environ.get("B7_KAFKA_REPO", "apache/kafka")  # syncs its default branch; a fork at pins.toml [b7] kafka_commit pins it
-BOOTSTRAP = Path(os.environ["PIPESHUB_SRC"]) / "deployment/docker-compose/bootstrap-first-run.sh"
+FIRST_RUN = Path(os.environ["PIPESHUB_SRC"]) / "deployment/docker-compose/bootstrap-first-run.sh"
+BOOTSTRAP = FIRST_RUN.with_name("bootstrap-b7.sh")  # written by write_bootstrap()
+# The benchmark's token only reads; PipesHub refuses the write scopes the stock script asks for.
+AGENT_SCOPES = ["conversation:chat", "semantic:write", "kb:read", "user:read", "connector:read", "code:read"]
+
+
+def write_bootstrap() -> None:
+    text, n = re.subn(r"(?m)^AGENT_SCOPES=.*$", lambda _: f"AGENT_SCOPES='{json.dumps(AGENT_SCOPES, separators=(',', ':'))}'",
+                      FIRST_RUN.read_text())
+    if n != 1:
+        raise SystemExit(f"expected one AGENT_SCOPES line in {FIRST_RUN}, found {n}")
+    BOOTSTRAP.write_text(text)
+    BOOTSTRAP.chmod(FIRST_RUN.stat().st_mode)
 MODELS = json.loads(Path(os.environ["MODELS_JSON"]).read_text())
 PAT_FILE, ADMIN_FILE, STATE_FILE = HERE / "pat.token", HERE / "admin.env", HERE / "state.json"
 
@@ -56,6 +69,7 @@ def wait_for_app() -> None:
 
 
 def bootstrap() -> None:
+    write_bootstrap()
     if PAT_FILE.exists():
         return
     llm = MODELS["llm_1"]["configuration"]
@@ -72,7 +86,7 @@ def bootstrap() -> None:
         "PIPESHUB_ACCOUNT_FULL_NAME=B7 Benchmark",
         "PIPESHUB_ACCOUNT_TYPE=business",
         "PIPESHUB_REGISTERED_NAME=Code Graph B7",
-        "PIPESHUB_LLM_PROVIDER=azureOpenAI",
+        f"PIPESHUB_LLM_PROVIDER={MODELS['llm_1']['provider']}",
         f"PIPESHUB_LLM_MODEL={llm['model']}",
         f"PIPESHUB_LLM_API_KEY={llm['apiKey']}",
         f"PIPESHUB_LLM_ENDPOINT={llm['endpoint']}",
@@ -119,7 +133,7 @@ def main() -> None:
     if not state.get("embedding"):
         emb = MODELS["embedding_1"]["configuration"]
         api("POST", "/api/v1/configurationManager/ai-models/providers", {
-            "modelType": "embedding", "provider": "azureOpenAI", "isDefault": True, "isMultimodal": False,
+            "modelType": "embedding", "provider": MODELS["embedding_1"]["provider"], "isDefault": True, "isMultimodal": False,
             "configuration": {"model": emb["model"], "apiKey": emb["apiKey"], "endpoint": emb["endpoint"],
                               "deploymentName": emb.get("deploymentName") or emb["model"]}})
         state["embedding"] = True
@@ -134,12 +148,18 @@ def main() -> None:
         api("POST", f"/api/v1/connectors/{cid}/toggle", {"type": "sync"})
         state.pop("enabled")
         STATE_FILE.write_text(json.dumps(state))
+    # a pin is looked up on GitHub when saved, so the token must be stored first
+    api("PUT", f"/api/v1/connectors/{cid}/config", {
+        "auth": {"authType": "API_TOKEN", "token": github_token()}, "sync": {"strategy": "MANUAL"}})
     api("PUT", f"/api/v1/connectors/{cid}/config", {
         "auth": {"authType": "API_TOKEN", "token": github_token()},
         "sync": {"strategy": "MANUAL"},
         "filters": {"sync": {"values": {
                         "repo_ids": {"operator": "in", "type": "list", "value": [REPO]},
-                        "exclude_paths": {"operator": "in", "type": "list", "value": ["docs/"]}}},
+                        "exclude_paths": {"operator": "in", "type": "list", "value": ["docs/"]},
+                        # trunk has moved on: pin the commit the questions were checked against
+                        "pinned_revisions": {"operator": "in", "type": "list", "value": [
+                            f"{REPO}@{(HERE / 'kafka_trunk.sha').read_text().strip()}~trunk"]}}},
                     "indexing": {"values": {
                         "issues": {"operator": "is", "type": "boolean", "value": False},
                         "merge_requests": {"operator": "is", "type": "boolean", "value": False},

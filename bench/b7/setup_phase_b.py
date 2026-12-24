@@ -13,11 +13,15 @@ Connector state goes to state.json beside phase A's; secrets are never printed.
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import setup
 
 SINCE_2022_MS = 1640995200000  # 2022-01-01T00:00:00Z
+UNTIL_MS = int(os.environ.get("B7_CREATED_BEFORE_MS") or 0) or None
+CREATED = {"operator": "is_between" if UNTIL_MS else "is_after", "type": "datetime",
+           "value": {"start": SINCE_2022_MS, "end": UNTIL_MS}}
 
 
 def bool_filter(value: bool) -> dict:
@@ -29,13 +33,12 @@ CONNECTORS = {
         "create": {"connectorType": "Jira Data Center Personal", "instanceName": "Apache Kafka Jira (B7)",
                    "scope": "personal", "authType": "API_TOKEN"},
         "config": {
-            "auth": {"authType": "API_TOKEN", "baseUrl": "http://jira-proxy:8080/jira", "apiToken": "b7-anonymous"},
+            "auth": {"authType": "API_TOKEN", "baseUrl": "http://jira-public:8080/jira", "apiToken": "b7-anonymous"},
             "sync": {"strategy": "MANUAL"},
             "filters": {
                 "sync": {"values": {
                     "project_keys": {"operator": "in", "type": "list", "value": ["KAFKA"]},
-                    "created": {"operator": "is_after", "type": "datetime",
-                                "value": {"start": SINCE_2022_MS, "end": None}}}},
+                    "created": CREATED}},
                 "indexing": {"values": {"issues": bool_filter(True), "issue_attachments": bool_filter(False)}}},
         },
     },

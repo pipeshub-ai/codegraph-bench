@@ -199,32 +199,51 @@ bench/run.sh verify b11
   with 20 or more questions (callers, debug, flow, impact, locate), within 8; the smaller kinds move more than that
   between identical runs. Tokens, time and cost are reported, not checked.
 
-### 3i. B7: Kafka, with and without the project's knowledge (keys; half a day)
+### 3i. B7: Kafka, with and without the project's knowledge (keys; most of a day)
+
+Versions of the December 2026 run: PipesHub `cbb413671c` plus `b49708975` (the path-search change, merged upstream
+as pipeshub-ai/pipeshub-ai#8749), Graphify 0.9.132, Claude Code 2.1.357 with `claude-sonnet-5-5` at medium effort,
+`apache/kafka` at `bench/b7/kafka_trunk.sha`. Run on 8 cores and 31 GB; 16 cores and 64 GB is more comfortable.
 
 ```bash
-./bootstrap.sh pipeshub 0b33bc842            # pins.toml [pipeshub] b7
-cp bench/b7/b7.env.example bench/b7/b7.env   # generate the secrets it names
-PIPESHUB_REF=0b33bc842 bench/b7/stack.sh build && bench/b7/stack.sh up    # http://127.0.0.1:3950, plus jira-proxy
-(cd bench/b7 && "$PY" setup.py)              # stage 1: admin, LLM, embeddings, GitHub connector on $B7_KAFKA_REPO
-(cd bench/b7 && "$PY" setup_phase_b.py)      # stage 2: Jira (KAFKA, since 2022), Confluence (KAFKA space), docs site
-bench/b7/checkout.sh                         # Claude Code's checkout: kafka_trunk.sha, docs/ removed
-CC_ARMS="plain graphify pipeshub-code pipeshub dump" bench/run.sh b7   # the post's five Claude Code setups (default: plain only), PipesHub's agent with code only and with all four sources, grading
-bench/run.sh verify b7
+cp keys.env.example keys.env && python3 make_config.py       # models.json and .env
+cat >> config.env <<'EOF'
+PIPESHUB_REF=cbb413671c
+export B7G_SCRATCH=$HOME/b7g
+export B7_MODEL=claude-sonnet-5-5
+export B7_CREATED_BEFORE_MS=1793318400000
+EOF
+./bootstrap.sh pipeshub cbb413671c
+git -C work/pipeshub@cbb413671c fetch https://github.com/tushar1245/pipeshub-ai bench/codegraph-b11-pathfix
+git -C work/pipeshub@cbb413671c cherry-pick b49708975
+python3 -m venv bench/tools/graphify && bench/tools/graphify/bin/pip install 'graphifyy[mcp]==0.9.132'
+cp bench/b7/b7.env.example bench/b7/b7.env                   # generate the secrets it names
+bench/b7/stack.sh build && bench/b7/stack.sh up              # http://127.0.0.1:3950, plus jira-proxy
+bench/b7/jira_net.sh                                         # gives the Jira proxy a non-private address
+. bench/env.sh
+(cd bench/b7 && "$PY" setup.py && "$PY" setup_phase_b.py)    # GitHub (pinned commit), then Jira, Confluence, docs
+bench/b7/checkout.sh graphify history dump                   # after indexing: dump exports the indexed records
+OUT=b7v3 bench/run_b7v2.sh                                   # 7 Claude Code setups x3, the agent x2, grading
 ```
 
-- **Setups in the post (seven).** Claude Code (Sonnet), twice each: *alone* (`cc-plain`: the checkout, `docs/`
-  removed), *+ Graphify* (`cc-graphify`), *+ PipesHub, code only* (`cc-pipeshub-code`: the MCP server limited to
-  the code-graph tools), *+ PipesHub, code + knowledge* (`cc-pipeshub`) and *+ an export of the knowledge*
-  (`cc-dump`: `export_dump.py` writes PipesHub's indexed Jira, wiki and docs as Markdown beside the code). PipesHub's
-  agent, once each: *code only* (`agent-code-only`, scoped to the GitHub connector) and *code + knowledge*
-  (`agent-with-company`, all four connectors).
-- **The code connector syncs a repository's default branch.** The published run synced `apache/kafka` at
-  `kafka_trunk.sha`; to pin it, point `B7_KAFKA_REPO` at a fork whose default branch is that commit.
-- **Apache's Jira** is read through `jira_proxy.py` (a local read-only proxy in the stack) so the Jira Data Center
-  connector can page it; a company points the connector at its own Jira.
-- **Grading.** `grade_v2.py`: `llm_judge` (Claude Sonnet) and `llm_2` (GPT) score each answer as correct, partly
-  correct or wrong against the reference answer and its key facts; the post reports judge A's "correct".
-- **Check.** `verify.py b7` compares each setup's share correct per judge within 5 points.
+- **Setups.** `plain` (the one-commit checkout, `docs/` removed), `graphify`, `pipeshub-code`, `history` (full git
+  history, tags and `docs/`), `pipeshub`, `dump` (the checkout plus the exported records), `closed` (no tools).
+  PipesHub's agent runs with all four sources and, as `code-only`, with the GitHub connector alone.
+- **Leaks between setups.** Claude Code can read outside its working folder. In the published run, 8 answers
+  searched a sibling folder; they were rerun with the other folders locked (`leaked-originals/` in the archive).
+  `run_b7v2.sh` now locks them and runs one setup at a time. `LOCK=0` runs setups together, unprotected. Keep
+  `B7G_SCRATCH` outside this repository, which holds the reference answers.
+- **Timing** is not comparable with the published medians under `LOCK=1`: that run had the setups going at the
+  same time, 2 questions in flight each.
+- **Code tools and pull requests.** This PipesHub build syncs pull requests as title-and-link records even with
+  pull requests switched off, and Kafka titles carry ticket keys. Both `code-only` setups can see them.
+- **Grading.** `grade_v2.py`: judge A `azure/gpt-6.1-sol`, judge B `gemini/gemini-4-hydrogen`; "right" is judge A's
+  score of 1. The agent's LLM is `azure/gpt-6-luna`.
+- **Published answers and grades:** `data/v5/` (`data/v5/MANIFEST.md`). To rebuild the tables from them, unpack
+  `data/v5` and `data/v2`'s `b7-reports.tar.gz` into `reports/`, then run
+  `python3 bench/b7/report_numbers.py reports/b7v2/graded.jsonl` (export file counts need the `dump` folder).
+- **Earlier run** (2026-10-30, `data/v2`): PipesHub `0b33bc842`, five setups. `bench/run.sh verify b7` compares
+  against that run, not this one.
 
 ## 4. Pins and provenance
 
@@ -264,7 +283,8 @@ supplies the Go toolchain). If a newer image changes a Java answer key, use the 
 | B11 (`data/v3`) + PipesHub | Release v1.2.0 (the `b11_v120` pin), two runs per model and codebase, 2026-11-22, one at a time with 8 questions in flight and the three prompt lines in `run_b11.sh`. Cost is from the first of the two runs: the second started soon after the first on Django and reused its prompt cache |
 | B11 time (`data/v3`) | Each setup's mean on the same 60 questions per model, measured one run at a time with 8 in flight (`b11-timing/timing.json`). Claude Code alone and Graphify runs that overlapped other runs were re-measured alone on those 60 questions |
 | B11, earlier numbers (`data/v2`) | An experiment build of PipesHub (`exp/cg-ab2` at `fec6544a9`) with the behaviour of #5472-#5474 behind switches, 2026-11-05..06; the fork build `e2ba76a5d` reproduces it within the tolerance |
-| B7 | Image built 2026-10-21 05:17 from the code-graph pull request's tree; its last commit then was `0b33bc842` (inferred from the times). Runs 2026-10-30: Claude Code (Sonnet) twice per setup, PipesHub's agent (`llm_1`) once per setup |
+| B7 (`data/v5`) | PipesHub `cbb413671c` plus `b49708975`, runs 2026-12-23: see 3i |
+| B7 (`data/v2`) | Image built 2026-10-21 05:17 from the code-graph pull request's tree; its last commit then was `0b33bc842` (inferred from the times). Runs 2026-10-30: Claude Code (Sonnet) twice per setup, PipesHub's agent (`llm_1`) once per setup |
 
 ## 5. Pitfalls we hit (read before debugging)
 

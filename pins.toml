@@ -25,7 +25,8 @@ b11           = "b49708975"   # B11 PipesHub arm as published (data/v4, runs 202
                               # On the fork's branch bench/codegraph-b11-pathfix; the change is PR #8749
 b11_v120      = "9f562a195"   # B11 on release v1.2.0 (tag v1.2.0, on upstream main): the earlier data/v3 numbers
                               # (2026-11-22). The fork build e2ba76a5d (bench/codegraph-b11-final) is behind data/v2
-b7            = "0b33bc842"   # B7 (Kafka): image built 2026-10-21 05:17 from the code-graph PR's tree, whose last
+b7            = "cbb413671c"  # B7 (Kafka, data/v5): plus b49708975 cherry-picked (AGENTS.md 3i)
+b7_v2         = "0b33bc842"   # B7 (data/v2): image built 2026-10-21 05:17 from the code-graph PR's tree, whose last
                               # commit was this one (inferred from the times; the tree is not kept)
 python        = "3.12.3"
 install       = "python3.12 -m venv venv && venv/bin/pip install uv && venv/bin/uv pip install -e . && venv/bin/uv pip install -r <bench>/requirements-bench.txt"
@@ -87,5 +88,7 @@ jira             = "https://issues.apache.org/jira, project KAFKA, issues create
 confluence       = "https://cwiki.apache.org/confluence, space KAFKA, pages only"
 docs_site        = "https://kafka.apache.org/43/ (Kafka 4.3 docs, 170 pages)"
 claude_code_model = "claude-sonnet-5-5"
-pipeshub_agent_model = "gpt-5.6-luna (llm_1)"
-judges           = "claude-sonnet-5-5 (llm_judge), gpt-6 (llm_2)"
+pipeshub_agent_model = "azure/gpt-6-luna (llm_1); data/v2: gpt-5.6-luna"
+judges           = "azure/gpt-6.1-sol (llm_judge), gemini/gemini-4-hydrogen (llm_2); data/v2: claude-sonnet-5-5, gpt-6"
+graphify         = "graphifyy[mcp]==0.9.132"
+claude_code      = "2.1.357"

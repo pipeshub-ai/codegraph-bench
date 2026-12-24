@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -64,11 +65,42 @@ TOOLS_LINE = {
     "dump": ", plus an export of the company's other sources as text files under _company/: the Kafka Jira "
             "project (_company/jira/, one file per issue), the Kafka Confluence space with the design proposals "
             "(KIPs) (_company/confluence/, one file per page) and the Kafka 4.3 documentation site (_company/docs/)",
+    "history": ", with its full git history and its docs/ folder: `git log`, `git show`, `git blame`, `git tag` and "
+               "`git describe` run through Bash (one git command per call, no pipes; use their own options such as "
+               "--grep, -S and -n)",
+    "closed": "",
 }
+CLOSED_PROMPT = (
+    "You answer questions from engineers at a company that runs Apache Kafka. You have no tools and no files: "
+    "answer from what you already know about Kafka. Say plainly what you do not know. Be efficient."
+)
+GIT_TOOLS = [f"Bash(git {c}:*)" for c in ("log", "show", "blame", "tag", "describe")]
 
 
 def api_env() -> dict[str, str]:
-    return {"ANTHROPIC_API_KEY": setup.MODELS["llm_judge"]["configuration"]["apiKey"]}
+    judge = setup.MODELS["llm_judge"]
+    # Without an Anthropic key in models.json, the arms run on this machine's Claude Code login.
+    return {"ANTHROPIC_API_KEY": judge["configuration"]["apiKey"]} if judge["provider"] == "anthropic" else {}
+
+
+def clean_env() -> dict[str, str]:
+    """The environment without the variables of a Claude Code session the runner was started from."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC_"))}
+
+
+LIMIT = re.compile(r"usage limit|rate.?limit|session limit|hit your .*limit|overloaded", re.I)
+
+
+def limited(stdout: str) -> bool:
+    """Whether the run was cut off by an account limit: such a run is no answer and must be asked again."""
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if ev.get("type") == "result" and ev.get("is_error"):
+            return ev.get("api_error_status") in (429, 529) or bool(LIMIT.search(str(ev.get("result") or "")))
+    return False
 
 
 def arm_setup(arm: str) -> tuple[dict | None, list[str], list[str], dict[str, str]]:
@@ -109,10 +141,15 @@ def ask_one(q: dict, arm: str, out: Path) -> dict | None:
         return {"skipped": "budget"}
     server, extra, allowed, env = arm_setup(arm)
     prompt = BASE.format(tools=TOOLS_LINE[arm]) + (GRAPHIFY_RULES if arm == "graphify" else "")
-    tools = "Read,Grep,Glob" + (",Bash" if arm == "graphify" else "")
-    cmd = ["claude", "-p", q["question"], "--model", MODEL, "--output-format", "stream-json", "--verbose",
+    tools = "Read,Grep,Glob" + (",Bash" if arm in ("graphify", "history") else "")
+    allow = ["--allowedTools", ",".join(["Read", "Grep", "Glob", *allowed])]
+    if arm == "history":
+        allow = ["--allowedTools", ",".join(["Read", "Grep", "Glob", *GIT_TOOLS])]
+    if arm == "closed":
+        prompt, tools, allow = CLOSED_PROMPT, "", []
+    cmd = ["claude", "-p", q["question"], "--model", MODEL, "--effort", "medium", "--output-format", "stream-json", "--verbose",
            "--no-session-persistence", "--setting-sources", "project", "--strict-mcp-config",
-           "--tools", tools, "--allowedTools", ",".join(["Read", "Grep", "Glob", *allowed]),
+           "--tools", tools, *allow,
            "--append-system-prompt", prompt, "--max-turns", str(MAX_TURNS), "--max-budget-usd", str(PER_RUN_USD),
            *extra]
     if server:
@@ -123,8 +160,15 @@ def ask_one(q: dict, arm: str, out: Path) -> dict | None:
     started = time.time()
     error = None
     try:
-        proc = subprocess.run(cmd, cwd={"graphify": REPO, "dump": DUMP}.get(arm, NOGRAPH), capture_output=True, text=True, timeout=1800,
-                              env={**os.environ, **env, **api_env(), "MCP_TIMEOUT": "180000"})
+        cwd = {"graphify": REPO, "dump": DUMP, "history": SCRATCH / "kafka-full", "closed": SCRATCH / "empty"}.get(arm, NOGRAPH)
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=1800,
+                              env={**clean_env(), **env, **api_env(), "MCP_TIMEOUT": "180000"})
+        while limited(proc.stdout):
+            print(q["id"], "account limit, retrying in 15 min", flush=True)
+            time.sleep(900)
+            started = time.time()
+            proc = subprocess.run(proc.args, cwd=cwd, capture_output=True, text=True, timeout=1800,
+                                  env={**clean_env(), **env, **api_env(), "MCP_TIMEOUT": "180000"})
         stdout, rc, stderr = proc.stdout, proc.returncode, proc.stderr
     except subprocess.TimeoutExpired as exc:
         stdout, rc, stderr, error = exc.stdout or "", None, "", "timeout"
