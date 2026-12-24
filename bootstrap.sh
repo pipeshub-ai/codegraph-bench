@@ -12,7 +12,8 @@
 #   ./bootstrap.sh datasets              # SWE-bench Lite + Verified, ContextBench (B5)
 #   ./bootstrap.sh data                  # the published answer keys and results (GitHub release data-v1)
 #   ./bootstrap.sh data2                 # B11 answer keys and the B11/B7 results (data/v2 in this repo)
-#   ./bootstrap.sh data3                 # B11 on PipesHub v1.2.0: the post's runs (data/v3) and the answer keys
+#   ./bootstrap.sh data3                 # B11 on PipesHub v1.2.0: the earlier runs (data/v3) and the answer keys
+#   ./bootstrap.sh data4                 # B11 as published: main + the path-search change (data/v4) and the answer keys
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bench/env.sh"
 cd "$ROOT"
@@ -87,6 +88,7 @@ subjects() {
 tools() {
   local T=$B/tools
   [ -x "$T/graphify/bin/graphify" ] || { python3.12 -m venv "$T/graphify"; "$T/graphify/bin/pip" install -q "$(pin tools graphify)"; }
+  [ -x "$T/graphify-b11/bin/graphify" ] || { python3.12 -m venv "$T/graphify-b11"; "$T/graphify-b11/bin/pip" install -q "$(pin tools graphify_b11)"; }
   [ -x "$T/cgc/bin/cgc" ] || { python3.12 -m venv "$T/cgc"; "$T/cgc/bin/pip" install -q "$(pin tools codegraphcontext)" kuzu; }
   local v d
   for v in "$(pin tools codebase_memory_mcp)":cbm-012 "$(pin tools codebase_memory_mcp_scale)":cbm; do
@@ -172,9 +174,16 @@ data3() {  # data/v3 in this repo: B11 on PipesHub v1.2.0; the answer keys are s
   tar -xzf "$ROOT/data/v3/b11-reports.tar.gz" -C "$ROOT/reports/published-v3"   # the post's runs, to compare against
 }
 
+data4() {  # data/v4 in this repo: B11 as published (main + the path-search change); the answer keys are still data/v2's
+  (cd "$ROOT/data/v4" && sha256sum -c SHA256SUMS)
+  data2
+  mkdir -p "$ROOT/reports/published-v4"
+  tar -xzf "$ROOT/data/v4/b11-reports.tar.gz" -C "$ROOT/reports/published-v4"   # the post's runs, to compare against
+}
+
 case "${1:-}" in
   smoke)    pipeshub "$(pin pipeshub b1)"; subjects requests; tools; scip ;;
   all)      pipeshub; subjects; tools; scip; fixtures; datasets ;;
-  pipeshub|subjects|tools|scip|fixtures|datasets|data|data2|data3) f=$1; shift; "$f" "$@" ;;
+  pipeshub|subjects|tools|scip|fixtures|datasets|data|data2|data3|data4) f=$1; shift; "$f" "$@" ;;
   *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

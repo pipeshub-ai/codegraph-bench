@@ -43,11 +43,12 @@ Measured on: Linux x86_64 (Ubuntu 24.04), 32 vCPU (AMD EPYC), 125 GB RAM, shared
   (ContextBench's scorer only), Node.js 24 with `npx` (scip-python, scip-typescript), Docker (Neo4j for B2,
   the full stack for B3, scip-go and scip-java images), `curl`, GNU `time` at `/usr/bin/time`, `vmstat`, `free`.
 - **Keys (only B3 and B5):** copy `models.example.json` to `models.json` and fill in `llm_1` (an OpenAI-compatible
-  chat model; measured: `gpt-5.6-luna` on Azure OpenAI) and `embedding_1` (measured: `text-embedding-3-small` on
-  Azure OpenAI). PipesHub's provider names apply (`azureOpenAI`, `openAI`, `anthropic`, ...). B3 also needs a
+  chat model; measured: `gpt-5.6-luna` on Azure OpenAI; B11's data/v4 stack used `gpt-6-luna` through an
+  OpenAI-compatible gateway) and `embedding_1` (measured: `text-embedding-3-small`). PipesHub's provider names apply
+  (`azureOpenAI`, `openAICompatible`, `openAI`, `anthropic`, ...); `deploymentName` is sent only for `azureOpenAI`. B3 also needs a
   GitHub personal access token with `repo` scope as `GITHUB_FIXTURE_TOKEN` (environment or a `.env` file at the
   repo root) and your own copy of the fixture repository (step 3e).
-- **B11 and B7 also need:** the Claude Code CLI (`claude`, 2.1.x; measured up to 2.1.318), logged in to an
+- **B11 and B7 also need:** the Claude Code CLI (`claude`, 2.1.x; B11's published runs used 2.1.357), logged in to an
   account that may run Haiku, Sonnet and Opus, or an Anthropic key via `B6_ANTHROPIC_KEY_FROM`; a GitHub token
   (`GITHUB_FIXTURE_TOKEN`) that can read the repositories the connectors sync; for B7's graders, `llm_judge`
   (Anthropic) and `llm_2` (GPT on Azure) in `models.json`.
@@ -155,12 +156,12 @@ snapshots go to two GitHub repositories of yours (empty when created; private is
 `B11_VSCODE_REPO=you/codegraph-snapshot-vscode` and `B11_DJANGO_REPO=you/codegraph-snapshot-django32`.
 
 ```bash
-./bootstrap.sh tools                         # Graphify 0.9.92 (the Graphify arm)
-./bootstrap.sh data3                         # answer keys -> bench/truth/{vscode,django32}; the post's runs -> reports/published-v3
+./bootstrap.sh tools                         # Graphify 0.9.132 with its MCP extra (bench/tools/graphify-b11, the Graphify arm)
+./bootstrap.sh data4                         # answer keys -> bench/truth/{vscode,django32}; the post's runs -> reports/published-v4
 ./bootstrap.sh pipeshub "$(python3 -c "import tomllib;print(tomllib.load(open('pins.toml','rb'))['pipeshub']['b11'])")"
 bench/b11/snapshot.sh build                  # fetch both upstream commits, rebuild, verify the trees
 bench/b11/snapshot.sh push                   # to $B11_VSCODE_REPO and $B11_DJANGO_REPO
-bench/b11/snapshot.sh graphify               # Graphify's graphs of both trees (about 2 minutes)
+bench/b11/snapshot.sh graphify               # Graphify 0.9.132's graphs of both trees (bench/work-v3; about 10 minutes)
 cp bench/b11/b11.env.example bench/b11/b11.env   # generate the secrets it names
 PIPESHUB_REF=<the b11 pin> bench/b11/stack.sh build && bench/b11/stack.sh up    # http://127.0.0.1:3960
 (cd bench/b11 && "$PY" setup.py && "$PY" setup_django.py)   # admin, LLM, embeddings, PAT, both connectors
@@ -178,16 +179,19 @@ bench/run.sh verify b11
 - **Scoring.** Each answer is a list of functions, scored by F1 against the key. VS Code's key is SCIP's;
   Django's adds calls seen running Django's own tests (rebuild with `bench/b11/truth/trace.sh` and
   `cg_eval.b12_runtime`; optional, the key ships in `data/v2/`).
-- **Runs behind the post.** + PipesHub: two runs per model and codebase on release v1.2.0 (the `b11` pin), with
-  Claude Code 2.1.330, Graphify 0.9.92 and the models `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`.
-  Claude Code is not pinned: a different release can move Claude Code alone by a few points. Claude
-  Code alone and + Graphify: the mean of 2–4 runs, the earlier ones plus one on 2026-11-23 (`RUNS.md` in each
-  folder of `data/v3`).
+- **Runs behind the post** (`data/v4`, 2026-12-23/24). Two runs of every setup per model and codebase, all with
+  Claude Code 2.1.357 at medium effort and the models `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`
+  (`run_b11.sh` passes the full ids: the CLI alias `sonnet` now picks a newer model). + PipesHub: the `b11` pin,
+  upstream main of 2026-12-23 plus the path-search change (PR #8749). + Graphify: 0.9.132. Claude Code is not
+  pinned: a different release can move Claude Code alone by a few points. The earlier post's numbers (release
+  v1.2.0, Graphify 0.9.92) are `data/v3` and the `b11_v120` pin.
+- **Stack on a recent main.** `b11.env.example` lists main's `MCP_SCOPES` with `MCP_SCOPES_VERSION=2`; with the
+  older list, setup's personal access token is refused (`InvalidScopeError` on connector:write).
 - **Cost** at API prices, per question per setup: Haiku about $0.006–0.012, Sonnet $0.05–0.08, Opus
   $0.12–0.18. One run of everything (600 questions x 3 setups x 3 models) is about $400. The published runs
   used a Claude account (`B6_ANTHROPIC_KEY_FROM` empty) and report costs at API prices.
 - **Time.** The post's times come from one codebase, model and setup at a time with 8 questions in flight
-  (`SERIAL=1`), each setup's mean over the same 60 questions per model (`b11-timing/timing.json` in `data/v3`).
+  (`SERIAL=1`), each setup's mean over the same 60 questions per model (`b11-timing/timing.json` in `data/v4`).
   Runs side by side slow each other down: a 30-question check took 33.9 s a question with other runs going, against
   29.6 s and 30.4 s alone. A serial run of 300 questions took 10–30 minutes per model and setup. Indexing the two
   snapshots takes longer than any run; `wait_index.sh` says when it is done.
@@ -254,9 +258,11 @@ supplies the Go toolchain). If a newer image changes a Java answer key, use the 
 
 | Numbers | What produced them |
 | --- | --- |
-| B11 Claude Code alone, + Graphify | The mean of each setup's runs: Claude Code 2.1.x with Graphify 0.9.92, 2026-11-01..05 (VS Code: two runs with Haiku, one with Sonnet and Opus; Django: two with Haiku, three with Sonnet, Claude Code alone twice and Graphify once with Opus), plus one run of each on 2026-11-23 with Claude Code 2.1.330. Opus alone on VS Code moved most between versions (0.925, then 0.948) |
-| B11 + PipesHub | Release v1.2.0 (the `b11` pin), two runs per model and codebase, 2026-11-22, one at a time with 8 questions in flight and the three prompt lines in `run_b11.sh`. Cost is from the first of the two runs: the second started soon after the first on Django and reused its prompt cache |
-| B11 time | Each setup's mean on the same 60 questions per model, measured one run at a time with 8 in flight (`b11-timing/timing.json`). Claude Code alone and Graphify runs that overlapped other runs were re-measured alone on those 60 questions |
+| B11 (post, `data/v4`) | Every setup two runs per model and codebase, 2026-12-23/24, Claude Code 2.1.357, medium effort. + PipesHub: the `b11` pin (`b49708975`, main 5c940ade55 + the path-search change); + Graphify 0.9.132. Accuracy and tokens are the mean of the two runs; cost is the first run of each setup (alone, Graphify and PipesHub first runs ran side by side; PipesHub's second run read 25–40% cheaper for Sonnet and Opus from the prompt cache). 843 VS Code answers that hit an account usage limit were deleted and rerun |
+| B11 time (`data/v4`) | Each setup's mean on 60 questions per model, one run at a time with 8 in flight (`b11-timing/timing.json`). All Django timings, and the VS Code Sonnet and Opus timings for alone and Graphify, overlapped the second alone/Graphify runs on the same machine, so those are slower than a solo run would be. A 30-question Sonnet anchor (`main-vscode-sonnet-b13-anchor`) took a median 17.4 s a question, against 19.4–24.5 s in the v1.2.0 runs |
+| B11 (earlier post, `data/v3`) Claude Code alone, + Graphify | The mean of each setup's runs: Claude Code 2.1.x with Graphify 0.9.92, 2026-11-01..05 (VS Code: two runs with Haiku, one with Sonnet and Opus; Django: two with Haiku, three with Sonnet, Claude Code alone twice and Graphify once with Opus), plus one run of each on 2026-11-23 with Claude Code 2.1.330. Opus alone on VS Code moved most between versions (0.925, then 0.948) |
+| B11 (`data/v3`) + PipesHub | Release v1.2.0 (the `b11_v120` pin), two runs per model and codebase, 2026-11-22, one at a time with 8 questions in flight and the three prompt lines in `run_b11.sh`. Cost is from the first of the two runs: the second started soon after the first on Django and reused its prompt cache |
+| B11 time (`data/v3`) | Each setup's mean on the same 60 questions per model, measured one run at a time with 8 in flight (`b11-timing/timing.json`). Claude Code alone and Graphify runs that overlapped other runs were re-measured alone on those 60 questions |
 | B11, earlier numbers (`data/v2`) | An experiment build of PipesHub (`exp/cg-ab2` at `fec6544a9`) with the behaviour of #5472-#5474 behind switches, 2026-11-05..06; the fork build `e2ba76a5d` reproduces it within the tolerance |
 | B7 | Image built 2026-10-21 05:17 from the code-graph pull request's tree; its last commit then was `0b33bc842` (inferred from the times). Runs 2026-10-30: Claude Code (Sonnet) twice per setup, PipesHub's agent (`llm_1`) once per setup |
 
@@ -313,7 +319,8 @@ sha256sum -c SHA256SUMS
 `MANIFEST.md` in the release lists each asset: the answer keys, every tool's B1/B3b edges, the B1/B2/B3/B3b/B5
 reports and the B5 per-issue outputs.
 
-**`data/v3/`** (`./bootstrap.sh data3`) holds the runs behind the B11 post on PipesHub v1.2.0, one folder per codebase
+**`data/v4/`** (`./bootstrap.sh data4`) holds the runs behind the B11 post (PipesHub main + the path-search change,
+Graphify 0.9.132), laid out as `data/v3`; `expected/reports/b11-*` are its means. **`data/v3/`** (`./bootstrap.sh data3`) holds the earlier runs on PipesHub v1.2.0, one folder per codebase
 and model with every run and their mean, plus the timing samples; its `MANIFEST.md` lists them. **`data/v2/`** in this repo (`./bootstrap.sh data2` checks and unpacks it) adds B11's answer keys (`truth-b11.tar.gz`, unpacked into
 `bench/truth/vscode` and `bench/truth/django32`), every B11 answer with its scores (`b11-reports.tar.gz`: the
 `b11-q300-*`/`b12-q300-*` runs behind the Claude Code alone and Graphify rows, the `b11-final-*`/`b12-final-*`

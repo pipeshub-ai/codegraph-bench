@@ -6,7 +6,7 @@
 #                          by its git tree hash, then committed in $WORK/snapshots/<name> for the connector
 #   snapshot.sh push       push those commits to $B11_VSCODE_REPO / $B11_DJANGO_REPO (empty repos you created;
 #                          private is fine: the GitHub Teams connector reads them with GITHUB_FIXTURE_TOKEN)
-#   snapshot.sh graphify   Graphify's graphs of both trees (bench/work-v2/graphify/<name>), as measured
+#   snapshot.sh graphify   Graphify 0.9.132's graphs of both trees (bench/work-v3/graphify/<name>), as measured
 set -euo pipefail
 VSCODE_SHA=3ac0f0563e382d8e3480c787d04a2d05afca6746   # microsoft/vscode, 2026-10-26 (1.144.0 development)
 DJANGO_SHA=b6475d7d7940f3ce575e0b0f2d83e517f899b4cf   # django/django tag 3.2
@@ -49,9 +49,9 @@ case "${1:-}" in
     git -C "$WORK/snapshots/django32" push -f "https://github.com/$B11_DJANGO_REPO.git" HEAD:main ;;
   graphify)
     for name in vscode django32; do
-      w=$ROOT/bench/work-v2/graphify/$name; rm -rf "$w"; mkdir -p "$w"
+      w=$ROOT/bench/work-v3/graphify/$name; rm -rf "$w"; mkdir -p "$w"
       cp -a "$ROOT/bench/repos/$name/." "$w/"
-      (cd "$w" && "$ROOT/bench/tools/graphify/bin/graphify" update . --no-cluster > "../$name.log" 2>&1)
+      (cd "$w" && "$ROOT/bench/tools/graphify-b11/bin/graphify" update . --no-cluster > "../$name.log" 2>&1)
       echo "$name: $(ls "$w/graphify-out")"
     done ;;
   *) sed -n '3,10p' "$0"; exit 2 ;;

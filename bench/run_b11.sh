@@ -20,6 +20,8 @@ B11=$ROOT/bench/b11
 export B6_KEEP_STREAM=1 B8_SHIPPED=1 B6_MAX_TURNS=50 B6_PER_RUN_USD=5 B6_BEST_SETUP=1
 export B6_PIPESHUB_URL=${B6_PIPESHUB_URL:-'http://127.0.0.1:3960/mcp?tools=code'} B6_PIPESHUB_PAT_FILE=$B11/pat.token
 export B6_ANTHROPIC_KEY_FROM=${B6_ANTHROPIC_KEY_FROM-}
+# Graphify 0.9.132 and its graphs (bootstrap.sh tools, snapshot.sh graphify), as in data/v4.
+export B6_GRAPHIFY_BIN=${B6_GRAPHIFY_BIN:-$ROOT/bench/tools/graphify-b11/bin/graphify} B6_GRAPHIFY_WORK=${B6_GRAPHIFY_WORK:-work-v3}
 # The PipesHub arm's extra prompt lines (the published runs had them; the other arms get their own tool line):
 # start with the graph tools, when a call on an untyped value counts as a path, and make independent lookups at once.
 export B6_PIPESHUB_HINT_EXTRA=" Start every codebase question with these tools: before your first Grep, Glob, Read or Bash search, call pipeshub_code_search, pipeshub_code_neighbours, pipeshub_code_path or pipeshub_code_impact for the symbols or behaviour the question names, and read raw files for the lines they locate. The graph links a call only when the receiver's type is known from the code, so a caller list, impact set or path can be incomplete where values are untyped or passed in; for every-caller, impact or does-A-reach-B questions also search the call text before answering. A call on a value of unknown type (a parameter, an attribute, a value passed in or returned) can run any method of that name, so a chain may pass through one -- but only a call you have read whose value can be an object leading toward the second symbol. A dispatcher that could run anything (it calls a method on whatever it is given) does not show a path by itself: if every call you checked leads elsewhere, the answer is an empty list. Make independent lookups in the same turn: call several tools at once whenever one does not need another's result."
@@ -44,7 +46,7 @@ for repo in ${REPOS:-vscode django32}; do
     ( for r in $(seq 1 "${REPEATS:-1}"); do
         for arms in $arm_sets; do
           wait_cpu
-          env "${env[@]}" B6_MODEL=$m B8_OUT=$out B8_BUDGET_USD=${BUDGET[$m]} \
+          env "${env[@]}" B6_MODEL=claude-$m-5-5 B8_OUT=$out B8_BUDGET_USD=${BUDGET[$m]} \
             "$PY" -m cg_eval.b8 run --repeat "$r" --arms "$arms" --jobs "$J" \
             ${LIMIT:+--limit $LIMIT} >> "$ROOT/reports/logs/$out.log" 2>&1
         done

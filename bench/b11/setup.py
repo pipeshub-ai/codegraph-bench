@@ -60,7 +60,7 @@ def wait_for_app() -> None:
 def bootstrap() -> None:
     if PAT_FILE.exists():
         return
-    llm = MODELS["llm_1"]["configuration"]
+    llm, llm_provider = MODELS["llm_1"]["configuration"], MODELS["llm_1"].get("provider", "azureOpenAI")
     if ADMIN_FILE.exists():  # a rerun after a failed step: the org already has this admin
         password = dict(line.split("=", 1) for line in ADMIN_FILE.read_text().splitlines() if "=" in line)["password"]
     else:
@@ -74,12 +74,11 @@ def bootstrap() -> None:
         "PIPESHUB_ACCOUNT_FULL_NAME=B11 Benchmark",
         "PIPESHUB_ACCOUNT_TYPE=business",
         "PIPESHUB_REGISTERED_NAME=Code Graph B11",
-        "PIPESHUB_LLM_PROVIDER=azureOpenAI",
+        f"PIPESHUB_LLM_PROVIDER={llm_provider}",
         f"PIPESHUB_LLM_MODEL={llm['model']}",
         f"PIPESHUB_LLM_API_KEY={llm['apiKey']}",
         f"PIPESHUB_LLM_ENDPOINT={llm['endpoint']}",
-        f"PIPESHUB_LLM_DEPLOYMENT={llm.get('deploymentName') or llm['model']}",
-    ]) + "\n")
+    ] + ([f"PIPESHUB_LLM_DEPLOYMENT={llm.get('deploymentName') or llm['model']}"] if llm_provider == "azureOpenAI" else [])) + "\n")
     try:
         subprocess.run(["bash", str(BOOTSTRAP), "--env-file", str(env), "--token-file", str(PAT_FILE)],
                        check=True, capture_output=True, text=True)
@@ -119,11 +118,13 @@ def main() -> None:
     bootstrap()
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     if not state.get("embedding"):
-        emb = MODELS["embedding_1"]["configuration"]
+        emb, emb_provider = MODELS["embedding_1"]["configuration"], MODELS["embedding_1"].get("provider", "azureOpenAI")
+        cfg = {"model": emb["model"], "apiKey": emb["apiKey"], "endpoint": emb["endpoint"]}
+        if emb_provider == "azureOpenAI":
+            cfg["deploymentName"] = emb.get("deploymentName") or emb["model"]
         api("POST", "/api/v1/configurationManager/ai-models/providers", {
-            "modelType": "embedding", "provider": "azureOpenAI", "isDefault": True, "isMultimodal": False,
-            "configuration": {"model": emb["model"], "apiKey": emb["apiKey"], "endpoint": emb["endpoint"],
-                              "deploymentName": emb.get("deploymentName") or emb["model"]}})
+            "modelType": "embedding", "provider": emb_provider, "isDefault": True, "isMultimodal": False,
+            "configuration": cfg})
         state["embedding"] = True
     if not state.get("connector_id"):
         created = api("POST", "/api/v1/connectors/", {"connectorType": "GitHub Teams",
